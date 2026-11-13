@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "local.tidal-now-playing",
+  "name": "Tidal Now Playing",
+  "version": "1.4.3",
+  "author": "Local",
+  "license": "MIT",
+  "description": "Shows what's playing in Tidal in the Omarchy bar, with album art, controls and a shortcut to the Tidal web app.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Tidal Now Playing",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
