@@ -5,6 +5,7 @@ import Quickshell.Services.Mpris
 import Quickshell.Wayland
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "ArtCache.js" as ArtCache
 
 // Tidal Now Playing — shows the current Tidal track in the bar.
@@ -255,12 +256,88 @@ BarWidget {
     onLoaded: { root.injectPanel(); Qt.callLater(root.injectPanel) }
   }
 
+  // ---- bar label: [eq] Tidal │ Track title ----
+  readonly property bool vertical: root.bar ? root.bar.vertical === true : false
+  readonly property bool playing: root.player !== null && root.player.isPlaying
+  readonly property color accent: Commons.Color.accent
+  readonly property color fg: root.bar ? root.bar.barForeground : Commons.Color.foreground
+  readonly property string barFont: root.bar ? root.bar.fontFamily : Style.font.family
+  function shortTitle() {
+    var t = root.title
+    return t.length > 28 ? t.slice(0, 27) + "…" : t
+  }
+
   WidgetButton {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.barText()
-    opacity: root.hasTrack ? 1.0 : 0.55
+    // Vertical bars keep the plain glyph; horizontal bars draw the custom label below.
+    text: root.vertical ? root.barText() : ""
+    hasVisualContent: true
+    labelVisible: root.vertical
+    fixedWidth: root.vertical ? -1 : barLabel.implicitWidth + Style.spaceReal(8.5) * 2
+    opacity: root.hasTrack ? 1.0 : 0.6
+
+    Row {
+      id: barLabel
+      visible: !root.vertical
+      anchors.centerIn: parent
+      spacing: 7
+      scale: button.pressScale
+
+      // Mini equaliser — bounces while playing, rests while paused.
+      Row {
+        id: eq
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: 2
+        height: 11
+        property real t: 0
+        NumberAnimation on t {
+          from: 0; to: 1000; duration: 1000000; loops: Animation.Infinite
+          running: root.playing && Style.duration(100) > 0
+        }
+        Repeater {
+          model: 3
+          Rectangle {
+            required property int index
+            anchors.bottom: parent.bottom
+            width: 2
+            radius: 0.5
+            color: root.accent
+            readonly property real rest: [0.55, 1.0, 0.75][index]
+            height: root.playing
+              ? eq.height * (0.35 + 0.65 * Math.abs(Math.sin(eq.t * (5 + index * 1.7) + index)))
+              : eq.height * rest
+          }
+        }
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: "Tidal"
+        color: root.accent
+        font.family: root.barFont
+        font.pixelSize: Style.font.body
+        font.bold: true
+      }
+      Rectangle {
+        visible: root.hasTrack
+        anchors.verticalCenter: parent.verticalCenter
+        width: 1
+        height: 12
+        color: Qt.rgba(root.fg.r, root.fg.g, root.fg.b, 0.3)
+      }
+      Text {
+        visible: root.hasTrack
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.shortTitle()
+        color: root.fg
+        opacity: root.playing ? 1 : 0.6
+        font.family: root.barFont
+        font.pixelSize: Style.font.body
+      }
+    }
     tooltipText: root.hasTrack
       ? root.title + (root.artist ? " — " + root.artist : "") + " · middle-click play/pause · right-click show/hide Tidal"
       : "Tidal — nothing playing. Right-click to open Tidal"

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Services.Mpris
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 
 Panel {
@@ -13,33 +14,41 @@ Panel {
   property var anchorItem: null
   property var hostWidget: null
   property bool showSettings: false
+  property bool confirmQuit: false
 
   readonly property var host: root.hostWidget
   readonly property var player: root.host ? root.host.player : null
   readonly property bool hasTrack: root.host ? root.host.hasTrack : false
+  readonly property bool hdShown: hdArtImg.status === Image.Ready && hdArtImg.source.toString() !== ""
 
+  // Every colour derives from the live Omarchy theme, so it follows theme changes.
   property QtObject theme: QtObject {
     readonly property color fg: root.barForeground
-    readonly property color bgRaw: root.bar ? root.bar.background : "#1a1b26"
+    readonly property color bgRaw: root.bar ? root.bar.background : Commons.Color.background
     readonly property color bg: Qt.rgba(bgRaw.r, bgRaw.g, bgRaw.b, 1)
-    readonly property color line: Qt.rgba(fg.r, fg.g, fg.b, 0.22)
-    readonly property color hover: Qt.rgba(fg.r, fg.g, fg.b, 0.10)
-    readonly property color field: Qt.rgba(fg.r, fg.g, fg.b, 0.06)
+    readonly property color accent: Commons.Color.accent
+    readonly property color urgent: Commons.Color.urgent
+    readonly property color accentSoft: Qt.rgba(accent.r, accent.g, accent.b, 0.16)
+    readonly property color line: Qt.rgba(fg.r, fg.g, fg.b, 0.16)
+    readonly property color hover: Qt.rgba(fg.r, fg.g, fg.b, 0.08)
+    readonly property color field: Qt.rgba(fg.r, fg.g, fg.b, 0.04)
     readonly property color muted: Qt.rgba(fg.r, fg.g, fg.b, 0.62)
+    readonly property color subtle: Qt.rgba(accent.r, accent.g, accent.b, 0.72)
     readonly property string font: root.bar ? root.bar.fontFamily : Style.font.family
     readonly property int body: Style.font.subtitle
     readonly property int small: Math.max(10, Style.font.subtitle - 2)
-    readonly property int big: Style.font.subtitle + 4
-    readonly property int radius: 4
+    readonly property int big: Style.font.subtitle + 3
+    readonly property int radius: 0
   }
 
   function open() { root.controller.show() }
-  function close() { root.controller.hide() }
+  function close() { root.confirmQuit = false; root.controller.hide() }
   function switchPanel(direction) {
     if (root.bar && typeof root.bar.switchPanelFrom === "function")
       return root.bar.switchPanelFrom(root.hostWidget || root, direction)
     return false
   }
+  onOpenedChanged: if (!root.opened) { root.confirmQuit = false; root.showSettings = false }
 
   function mmss(sec) {
     sec = Math.max(0, Math.floor(sec || 0))
@@ -54,6 +63,25 @@ Panel {
     running: root.opened && root.player !== null && root.player.isPlaying
     onTriggered: root.player.positionChanged()
   }
+  // "Quit?" reverts if not confirmed.
+  Timer {
+    id: quitTimeout
+    interval: 3500
+    running: root.confirmQuit
+    onTriggered: root.confirmQuit = false
+  }
+
+  component Divider: Rectangle {
+    width: parent ? parent.width : 0
+    height: 1
+    color: root.theme.line
+  }
+  component PlainText: Text {
+    textFormat: Text.PlainText
+    color: root.theme.fg
+    font.family: root.theme.font
+    font.pixelSize: root.theme.body
+  }
 
   KeyboardPanel {
     id: panel
@@ -62,7 +90,8 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(340))
+    padding: Math.round(Style.spacing.popupPadding * 0.6)
+    contentWidth: panel.fittedContentWidth(Style.space(384))
     contentHeight: panel.fittedContentHeight(content.implicitHeight)
 
     PanelKeyCatcher {
@@ -70,154 +99,249 @@ Panel {
       anchors.fill: parent
       onCloseRequested: root.close()
       onTabRequested: function(direction) { root.switchPanel(direction) }
-      Keys.onSpacePressed: if (root.player && root.player.canTogglePlaying) root.player.togglePlaying()
-      Keys.onLeftPressed: if (root.player && root.player.canGoPrevious) root.player.previous()
-      Keys.onRightPressed: if (root.player && root.player.canGoNext) root.player.next()
+      Keys.onSpacePressed: if (!root.showSettings && root.player && root.player.canTogglePlaying) root.player.togglePlaying()
+      Keys.onLeftPressed: if (!root.showSettings && root.player && root.player.canGoPrevious) root.player.previous()
+      Keys.onRightPressed: if (!root.showSettings && root.player && root.player.canGoNext) root.player.next()
 
       Column {
         id: content
         width: parent.width
-        spacing: Style.space(10)
+        spacing: 9
 
-        // ---- header: everything small and on top ----
+        // ---- header ----
         RowLayout {
           width: parent.width
-          spacing: 5
-          Text {
-            Layout.fillWidth: true
+          spacing: 8
+          TidalLogo {
+            Layout.preferredWidth: 15
+            Layout.preferredHeight: 10
+            Layout.alignment: Qt.AlignVCenter
+            color: root.theme.accent
+          }
+          PlainText {
             text: "Tidal"
-            color: root.theme.fg
-            font.family: root.theme.font
-            font.pixelSize: root.theme.big
+            font.pixelSize: root.theme.body
             font.bold: true
           }
-          Chip { theme: root.theme; text: "Show/Hide"; onClicked: { root.host.toggleWindow(); root.close() } }
-          Chip { theme: root.theme; text: "Quit"; enabled: root.player !== null; onClicked: root.host.quitTidal() }
-          Chip { theme: root.theme; text: "󰒓"; selected: root.showSettings; onClicked: root.showSettings = !root.showSettings }
-          Chip { theme: root.theme; text: "Close"; onClicked: root.close() }
+          Rectangle {
+            visible: root.showSettings
+            Layout.alignment: Qt.AlignVCenter
+            implicitWidth: badge.implicitWidth + 12
+            implicitHeight: badge.implicitHeight + 4
+            radius: 0
+            color: root.theme.accentSoft
+            PlainText {
+              id: badge
+              anchors.centerIn: parent
+              text: "Settings"
+              color: root.theme.accent
+              font.pixelSize: root.theme.small
+            }
+          }
+          Item { Layout.fillWidth: true }
+          Chip {
+            theme: root.theme
+            flat: !root.confirmQuit
+            danger: root.confirmQuit
+            icon: !root.confirmQuit
+            bold: root.confirmQuit
+            padX: root.confirmQuit ? 10 : 5
+            padY: root.confirmQuit ? 5 : 3
+            text: root.confirmQuit ? "󰐥  Quit?" : "󰐥"
+            enabled: root.player !== null || (root.host && root.host.tidalWindowOpen)
+            onClicked: {
+              if (root.confirmQuit) { root.confirmQuit = false; root.host.quitTidal() }
+              else root.confirmQuit = true
+            }
+          }
+          Chip {
+            id: gearBtn
+            theme: root.theme
+            flat: !root.showSettings
+            icon: true
+            padX: 5
+            padY: 3
+            text: "󰢻"
+            color: root.showSettings ? root.theme.accentSoft : gearBtn.fillColor
+            border.color: root.showSettings ? root.theme.accent : (gearBtn.hovered ? root.theme.line : "transparent")
+            onClicked: root.showSettings = !root.showSettings
+          }
         }
 
-        // ---- now playing ----
+        Divider {}
+
+        // ================= now playing =================
         Column {
           width: parent.width
-          spacing: 10
+          spacing: 9
           visible: !root.showSettings
 
-          // Album art (square, full panel width). Shows the player's artwork
-          // straight away, then cross-fades to a high-resolution copy if one is found.
-          Rectangle {
+          RowLayout {
             width: parent.width
-            height: width
-            radius: root.theme.radius
-            color: root.theme.field
-            border.width: 1
-            border.color: root.theme.line
-            clip: true
+            spacing: 14
 
-            Image {
-              id: art
-              anchors.fill: parent
-              anchors.margins: 1
-              source: root.host ? root.host.artUrl : ""
-              cache: false
-              sourceSize: Qt.size(720, 720)
-              fillMode: Image.PreserveAspectCrop
-              asynchronous: true
-              smooth: true
-              mipmap: true
-              opacity: status === Image.Ready ? 1 : 0
-              Behavior on opacity { NumberAnimation { duration: 250 } }
+            // Album art — player artwork first, cross-fading to HD when found.
+            Rectangle {
+              Layout.preferredWidth: 112
+              Layout.preferredHeight: 112
+              Layout.alignment: Qt.AlignTop
+              radius: root.theme.radius
+              color: root.theme.field
+              border.width: 1
+              border.color: root.theme.line
+              clip: true
+
+              Image {
+                id: artImg
+                anchors.fill: parent
+                anchors.margins: 1
+                source: root.host ? root.host.artUrl : ""
+                cache: false
+                sourceSize: Qt.size(360, 360)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                smooth: true
+                mipmap: true
+                opacity: status === Image.Ready ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Style.duration(250) } }
+              }
+              Image {
+                id: hdArtImg
+                anchors.fill: parent
+                anchors.margins: 1
+                source: root.host ? root.host.hdArtUrl : ""
+                sourceSize: Qt.size(360, 360)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                smooth: true
+                mipmap: true
+                opacity: root.hdShown ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Style.duration(300) } }
+              }
+              PlainText {
+                anchors.centerIn: parent
+                visible: artImg.status !== Image.Ready && !root.hdShown
+                text: "󰝚"
+                color: root.theme.muted
+                font.pixelSize: 28
+              }
+              Rectangle {
+                visible: root.hdShown
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 3
+                width: hdLabel.implicitWidth + 6
+                height: hdLabel.implicitHeight + 2
+                radius: 0
+                color: Qt.rgba(root.theme.bg.r, root.theme.bg.g, root.theme.bg.b, 0.85)
+                border.width: 1
+                border.color: root.theme.accent
+                PlainText {
+                  id: hdLabel
+                  anchors.centerIn: parent
+                  text: "HD"
+                  color: root.theme.accent
+                  font.pixelSize: root.theme.small - 1
+                  font.bold: true
+                }
+              }
             }
-            Image {
-              id: hdArt
-              anchors.fill: parent
-              anchors.margins: 1
-              source: root.host ? root.host.hdArtUrl : ""
-              sourceSize: Qt.size(720, 720)
-              fillMode: Image.PreserveAspectCrop
-              asynchronous: true
-              smooth: true
-              mipmap: true
-              opacity: status === Image.Ready && source.toString() !== "" ? 1 : 0
-              Behavior on opacity { NumberAnimation { duration: 450 } }
-            }
-            Text {
-              anchors.centerIn: parent
-              visible: art.status !== Image.Ready && hdArt.status !== Image.Ready
-              text: "󰝚"
-              color: root.theme.muted
-              font.family: root.theme.font
-              font.pixelSize: parent.width / 4
+
+            ColumnLayout {
+              Layout.fillWidth: true
+              Layout.preferredHeight: 112
+              Layout.alignment: Qt.AlignTop
+              spacing: 3
+
+              Marquee {
+                Layout.fillWidth: true
+                text: root.hasTrack ? root.host.title : "Nothing playing"
+                color: root.theme.fg
+                edgeColor: root.theme.bg
+                font.family: root.theme.font
+                font.pixelSize: root.theme.big
+                font.bold: true
+                running: root.opened
+              }
+              Marquee {
+                Layout.fillWidth: true
+                text: root.hasTrack ? root.host.artist : "Open Tidal and start a track"
+                color: root.hasTrack ? root.theme.accent : root.theme.muted
+                edgeColor: root.theme.bg
+                font.family: root.theme.font
+                font.pixelSize: root.theme.body
+                running: root.opened
+              }
+              Marquee {
+                Layout.fillWidth: true
+                visible: root.hasTrack && root.host.album !== ""
+                text: root.hasTrack ? root.host.album : ""
+                color: root.theme.muted
+                edgeColor: root.theme.bg
+                font.family: root.theme.font
+                font.pixelSize: root.theme.small
+                running: root.opened
+              }
+
+              Item { Layout.fillHeight: true; Layout.minimumHeight: 6 }
+
+              Row {
+                spacing: 6
+                visible: root.player !== null
+                Chip {
+                  theme: root.theme; icon: true; padX: 15; padY: 3
+                  text: "󰒮"
+                  enabled: root.player !== null && root.player.canGoPrevious
+                  onClicked: root.player.previous()
+                }
+                Chip {
+                  theme: root.theme; icon: true; primary: true; padX: 26; padY: 3
+                  text: root.player && root.player.isPlaying ? "󰏤" : "󰐊"
+                  enabled: root.player !== null && root.player.canTogglePlaying
+                  onClicked: root.player.togglePlaying()
+                }
+                Chip {
+                  theme: root.theme; icon: true; padX: 15; padY: 3
+                  text: "󰒭"
+                  enabled: root.player !== null && root.player.canGoNext
+                  onClicked: root.player.next()
+                }
+              }
             }
           }
 
-          // Spectrum visualiser
+          // Spectrum visualiser (optional)
           Visualizer {
             width: parent.width
-            height: 34
-            color: root.theme.fg
+            height: 26
+            color: root.theme.accent
             active: root.opened && root.player !== null && root.player.isPlaying && root.host && root.host.showVisualizer
-            visible: root.host ? root.host.showVisualizer : true
+            visible: root.host ? root.host.showVisualizer : false
           }
 
-          // Title / artist / album — long text slides so you can read it all
-          Column {
-            width: parent.width
-            spacing: 2
-            Marquee {
-              width: parent.width
-              text: root.hasTrack ? root.host.title : "Nothing playing"
-              color: root.theme.fg
-              edgeColor: root.theme.bg
-              font.family: root.theme.font
-              font.pixelSize: root.theme.big
-              font.bold: true
-              running: root.opened
-            }
-            Marquee {
-              width: parent.width
-              visible: text !== ""
-              text: root.hasTrack ? root.host.artist : "Open Tidal and start a track."
-              color: root.theme.fg
-              edgeColor: root.theme.bg
-              font.family: root.theme.font
-              font.pixelSize: root.theme.body
-              running: root.opened
-            }
-            Marquee {
-              width: parent.width
-              visible: text !== ""
-              text: root.hasTrack ? root.host.album : ""
-              color: root.theme.muted
-              edgeColor: root.theme.bg
-              font.family: root.theme.font
-              font.pixelSize: root.theme.small
-              running: root.opened
-            }
-          }
+          Divider {}
 
           // Progress — click to seek
           Column {
             width: parent.width
-            spacing: 4
+            spacing: 3
             visible: root.hasTrack && root.player !== null && root.player.length > 0
 
             Item {
               width: parent.width
-              height: 14
+              height: 10
               Rectangle {
-                id: track
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width
-                height: 4
-                radius: 2
+                height: 2
+                radius: 0
                 color: root.theme.line
                 Rectangle {
                   width: root.player && root.player.length > 0
                     ? Math.min(1, root.player.position / root.player.length) * parent.width : 0
                   height: parent.height
-                  radius: 2
-                  color: root.theme.fg
+                  radius: 0
+                  color: root.theme.accent
                 }
               }
               MouseArea {
@@ -231,165 +355,132 @@ Panel {
             }
             RowLayout {
               width: parent.width
-              Text {
+              PlainText {
                 text: root.player ? root.mmss(root.player.position) : ""
-                color: root.theme.muted; font.family: root.theme.font; font.pixelSize: root.theme.small
+                color: root.theme.muted; font.pixelSize: root.theme.small
               }
               Item { Layout.fillWidth: true }
-              Text {
+              PlainText {
                 text: root.player ? root.mmss(root.player.length) : ""
-                color: root.theme.muted; font.family: root.theme.font; font.pixelSize: root.theme.small
+                color: root.theme.muted; font.pixelSize: root.theme.small
               }
             }
-          }
-
-          // Controls
-          RowLayout {
-            width: parent.width
-            spacing: 8
-            visible: root.player !== null
-            Chip {
-              theme: root.theme; Layout.fillWidth: true; Layout.preferredWidth: 1; large: true
-              text: "󰒮"
-              enabled: root.player !== null && root.player.canGoPrevious
-              onClicked: root.player.previous()
-            }
-            Chip {
-              theme: root.theme; Layout.fillWidth: true; Layout.preferredWidth: 1; primary: true
-              text: root.player && root.player.isPlaying ? "󰏤" : "󰐊"
-              enabled: root.player !== null && root.player.canTogglePlaying
-              onClicked: root.player.togglePlaying()
-            }
-            Chip {
-              theme: root.theme; Layout.fillWidth: true; Layout.preferredWidth: 1; large: true
-              text: "󰒭"
-              enabled: root.player !== null && root.player.canGoNext
-              onClicked: root.player.next()
-            }
-          }
-
-          Text {
-            width: parent.width
-            text: "Space play/pause · ← → skip · Esc close"
-            wrapMode: Text.WordWrap
-            color: root.theme.muted
-            font.family: root.theme.font
-            font.pixelSize: root.theme.small
-            horizontalAlignment: Text.AlignHCenter
           }
         }
 
-        // ---- settings ----
+        // ================= settings =================
         Column {
           width: parent.width
-          spacing: 8
+          spacing: 9
           visible: root.showSettings
 
-          Field {
-            id: matchField
-            theme: root.theme
+          RowLayout {
             width: parent.width
-            label: "Match players and windows containing"
-            text: root.host ? root.host.match : "tidal"
-          }
-          Field {
-            id: urlField
-            theme: root.theme
-            width: parent.width
-            label: "Fallback web address"
-            text: root.host ? root.host.webUrl : ""
-          }
-          Row {
-            spacing: 6
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: "Show"
-              color: root.theme.muted
-              font.family: root.theme.font
-              font.pixelSize: root.theme.small
-              rightPadding: 4
+            spacing: 10
+            Field {
+              id: matchField
+              theme: root.theme
+              Layout.fillWidth: true
+              Layout.preferredWidth: 2
+              label: "Window match"
+              text: root.host ? root.host.match : "tidal"
             }
-            Chip { theme: root.theme; text: "Tidal only"; selected: root.host && !root.host.anyPlayer; onClicked: { root.host.anyPlayer = false; root.host.saveConfig() } }
-            Chip { theme: root.theme; text: "Any player"; selected: root.host && root.host.anyPlayer; onClicked: { root.host.anyPlayer = true; root.host.saveConfig() } }
-          }
-          Row {
-            spacing: 6
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: "HD artwork"
-              color: root.theme.muted
-              font.family: root.theme.font
-              font.pixelSize: root.theme.small
-              rightPadding: 4
-            }
-            Chip { theme: root.theme; text: "On"; selected: root.host && root.host.hdArtwork; onClicked: { root.host.hdArtwork = true; root.host.saveConfig() } }
-            Chip { theme: root.theme; text: "Off"; selected: root.host && !root.host.hdArtwork; onClicked: { root.host.hdArtwork = false; root.host.saveConfig() } }
-          }
-          Row {
-            spacing: 6
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: "Debug log"
-              color: root.theme.muted
-              font.family: root.theme.font
-              font.pixelSize: root.theme.small
-              rightPadding: 4
-            }
-            Chip { theme: root.theme; text: "On"; selected: root.host && root.host.debugLog; onClicked: { root.host.debugLog = true; root.host.saveConfig() } }
-            Chip { theme: root.theme; text: "Off"; selected: root.host && !root.host.debugLog; onClicked: { root.host.debugLog = false; root.host.saveConfig(); root.host.runHelper("clearlog") } }
-          }
-          Row {
-            spacing: 6
-            Text {
-              anchors.verticalCenter: parent.verticalCenter
-              text: "Visualiser"
-              color: root.theme.muted
-              font.family: root.theme.font
-              font.pixelSize: root.theme.small
-              rightPadding: 4
-            }
-            Chip { theme: root.theme; text: "On"; selected: root.host && root.host.showVisualizer; onClicked: { root.host.showVisualizer = true; root.host.saveConfig() } }
-            Chip { theme: root.theme; text: "Off"; selected: root.host && !root.host.showVisualizer; onClicked: { root.host.showVisualizer = false; root.host.saveConfig() } }
-          }
-          Chip {
-            theme: root.theme
-            width: parent.width
-            primary: true
-            text: "Save"
-            onClicked: {
-              root.host.match = matchField.text.trim() || "tidal"
-              root.host.webUrl = urlField.text.trim() || "https://listen.tidal.com"
-              root.host.saveConfig()
-              root.showSettings = false
+            Field {
+              id: urlField
+              theme: root.theme
+              Layout.fillWidth: true
+              Layout.preferredWidth: 3
+              label: "Fallback URL"
+              text: root.host ? root.host.webUrl : ""
             }
           }
 
-          Text {
+          RowLayout {
             width: parent.width
-            text: root.host && root.host.tidalWindowOpen ? "Tidal window: open" : "Tidal window: not found"
-            color: root.theme.fg
-            font.family: root.theme.font
-            font.pixelSize: root.theme.small
+            PlainText { text: "Player Scope" }
+            Item { Layout.fillWidth: true }
+            Row {
+              spacing: -1
+              Chip {
+                theme: root.theme; padY: 5
+                text: "Tidal only"
+                selected: root.host && !root.host.anyPlayer
+                onClicked: { root.host.anyPlayer = false; root.host.saveConfig() }
+              }
+              Chip {
+                theme: root.theme; padY: 5
+                text: "Any player"
+                selected: root.host && root.host.anyPlayer
+                onClicked: { root.host.anyPlayer = true; root.host.saveConfig() }
+              }
+            }
           }
-          Text {
+
+          ToggleRow {
+            theme: root.theme
             width: parent.width
-            text: "Players seen right now" + (Mpris.players.values.length === 0 ? ": none" : ":")
-            color: root.theme.muted
-            font.family: root.theme.font
-            font.pixelSize: root.theme.small
+            title: "HD Artwork"
+            description: "Fetch high-res cover art"
+            checked: root.host ? root.host.hdArtwork : true
+            onToggled: function(v) { root.host.hdArtwork = v; root.host.saveConfig() }
           }
-          Repeater {
-            model: Mpris.players.values
-            delegate: Text {
-              required property var modelData
-              width: content.width
-              text: (root.host && root.host.player === modelData ? "✓ " : "· ")
-                    + (modelData.identity || modelData.dbusName || "player")
-                    + (modelData.trackTitle ? " — " + modelData.trackTitle : "")
-              color: root.theme.fg
-              font.family: root.theme.font
-              font.pixelSize: root.theme.small
+          ToggleRow {
+            theme: root.theme
+            width: parent.width
+            title: "Audio Visualiser"
+            description: "Animated bars inside player"
+            checked: root.host ? root.host.showVisualizer : false
+            onToggled: function(v) { root.host.showVisualizer = v; root.host.saveConfig() }
+          }
+          ToggleRow {
+            theme: root.theme
+            width: parent.width
+            title: "Debug Logging"
+            description: "Output MPRIS events to log"
+            checked: root.host ? root.host.debugLog : false
+            onToggled: function(v) {
+              root.host.debugLog = v
+              root.host.saveConfig()
+              if (!v) root.host.runHelper("clearlog")
+            }
+          }
+
+          Divider {}
+
+          // Footer: which player is matched, and Save.
+          RowLayout {
+            width: parent.width
+            spacing: 8
+            Rectangle {
+              Layout.alignment: Qt.AlignVCenter
+              implicitWidth: 7; implicitHeight: 7
+              color: root.player ? root.theme.accent
+                   : (root.host && root.host.tidalWindowOpen ? root.theme.muted : root.theme.urgent)
+            }
+            PlainText {
+              Layout.fillWidth: true
               elide: Text.ElideRight
+              font.pixelSize: root.theme.small
+              color: root.theme.muted
+              text: root.player
+                ? (root.player.identity || root.player.dbusName || "Player")
+                  + (root.player.trackTitle ? "  ·  " + root.player.trackTitle : "")
+                : (root.host && root.host.tidalWindowOpen ? "Tidal window open · no player" : "No Tidal window found")
+            }
+            Chip {
+              theme: root.theme
+              primary: true
+              bold: true
+              padX: 22
+              padY: 7
+              fontSize: root.theme.body
+              text: "Save"
+              onClicked: {
+                root.host.match = matchField.text.trim() || "tidal"
+                root.host.webUrl = urlField.text.trim() || "https://listen.tidal.com"
+                root.host.saveConfig()
+                root.showSettings = false
+              }
             }
           }
         }

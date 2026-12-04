@@ -66,7 +66,7 @@ Item {
           anchors.bottom: parent.bottom
           width: parent.width
           height: Math.max(2, (viz.levels[index] || 0) * parent.height)
-          radius: Math.min(2, width / 2)
+          radius: 0
           color: viz.color
           opacity: 0.35 + 0.65 * (viz.levels[index] || 0)
           Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
